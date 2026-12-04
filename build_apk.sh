@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 
 flutter create --platforms=android --org com.studyspark --project-name studyspark .
 rm -rf test
+sed -i -E "s#gradle-[0-9.]+-(bin|all)\.zip#gradle-9.5.0-bin.zip#" android/gradle/wrapper/gradle-wrapper.properties
 flutter pub get
 flutter build apk --release --dart-define=CLOUD_URL="${CLOUD_URL:-}"
 
