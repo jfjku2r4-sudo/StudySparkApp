@@ -14,64 +14,57 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Flutter
+      - name: Setup Flutter (latest stable)
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: 'stable'
+          cache: true
 
-      - name: Prepare Android project & SDK compatibility
+      - name: Detect app directory
         run: |
-          APP_DIR="."
-          if [ ! -f "pubspec.yaml" ] && [ -f "StudySparkApp/pubspec.yaml" ]; then
-            APP_DIR="StudySparkApp"
+          if [ -f "pubspec.yaml" ]; then
+            echo "APP_DIR=." >> $GITHUB_ENV
+          elif [ -f "StudySparkApp/pubspec.yaml" ]; then
+            echo "APP_DIR=StudySparkApp" >> $GITHUB_ENV
+          else
+            echo "pubspec.yaml not found"; exit 1
           fi
-          cd "$APP_DIR"
 
+      - name: Prepare Android project
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          # Create the android folder if it is missing
           if [ ! -f "android/gradlew" ]; then
             flutter create --project-name studyspark_app --platforms=android .
           fi
 
+          # Update AGP and Kotlin in settings.gradle (new-style projects)
           if [ -f "android/settings.gradle" ]; then
-            sed -i -E 's/(id "org\.jetbrains\.kotlin\.android" version ")[0-9.]+(")/\11.9.24\2/g' android/settings.gradle
-            sed -i -E "s/(id 'org\.jetbrains\.kotlin\.android' version ')[0-9.]+(')/\11.9.24\2/g" android/settings.gradle
+            sed -i -E 's/(id "com\.android\.application" version ")[0-9.]+(")/\18.7.3\2/' android/settings.gradle
+            sed -i -E 's/(id "org\.jetbrains\.kotlin\.android" version ")[0-9.]+(")/\12.1.0\2/' android/settings.gradle
           fi
 
-          if [ -f "android/app/build.gradle" ]; then
-            sed -i -E 's/compileSdk\s*=\s*flutter\.compileSdkVersion/compileSdk = 34/g' android/app/build.gradle
-            sed -i -E 's/compileSdkVersion\s+flutter\.compileSdkVersion/compileSdkVersion 34/g' android/app/build.gradle
-            sed -i -E 's/targetSdk\s*=\s*flutter\.targetSdkVersion/targetSdk = 34/g' android/app/build.gradle
-            sed -i -E 's/targetSdkVersion\s+flutter\.targetSdkVersion/targetSdkVersion 34/g' android/app/build.gradle
+          # Update the Gradle wrapper
+          if [ -f "android/gradle/wrapper/gradle-wrapper.properties" ]; then
+            sed -i -E 's#distributionUrl=.*#distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10.2-all.zip#' android/gradle/wrapper/gradle-wrapper.properties
           fi
 
       - name: Install dependencies
-        run: |
-          APP_DIR="."
-          if [ ! -f "pubspec.yaml" ] && [ -f "StudySparkApp/pubspec.yaml" ]; then
-            APP_DIR="StudySparkApp"
-          fi
-          cd "$APP_DIR"
-          flutter pub get
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
 
       - name: Build Release APK
-        run: |
-          APP_DIR="."
-          if [ ! -f "pubspec.yaml" ] && [ -f "StudySparkApp/pubspec.yaml" ]; then
-            APP_DIR="StudySparkApp"
-          fi
-          cd "$APP_DIR"
-          flutter build apk --release
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter build apk --release
 
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: StudySpark-APK
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            StudySparkApp/build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
