@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../services/local_db.dart';
+import '../services/sync_service.dart';
 import 'studio_screen.dart';
 import 'pomodoro_schedule_screen.dart';
 import 'friends_challenge_screen.dart';
@@ -11,8 +13,35 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startSync();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _startSync() async {
+    final u = await LocalDB.instance.getCurrentUser();
+    if (u == null) return;
+    OnlineSyncService.start(u['unique_code'].toString(), u['name'].toString());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // عند الرجوع للتطبيق نسحب الرسائل الجديدة فوراً
+    if (state == AppLifecycleState.resumed) {
+      OnlineSyncService.pollOnce();
+    }
+  }
 
   final _pages = const [
     StudioScreen(),

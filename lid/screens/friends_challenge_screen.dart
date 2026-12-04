@@ -24,12 +24,27 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
   void initState() {
     super.initState();
     _refresh();
+    OnlineSyncService.changes.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    OnlineSyncService.changes.removeListener(_refresh);
+    _codeCtrl.dispose();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _refresh() async {
     final u = await LocalDB.instance.getCurrentUser();
     final f = await LocalDB.instance.getFriends();
     final c = await LocalDB.instance.getChallenges();
+    if (!mounted) return;
     setState(() {
       _me = u;
       _friends = f;
@@ -38,8 +53,36 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
   }
 
   Future<void> _addFriend() async {
-    if (_codeCtrl.text.trim().isEmpty || _nameCtrl.text.trim().isEmpty) return;
-    await LocalDB.instance.addFriend(_codeCtrl.text.trim(), _nameCtrl.text.trim());
+    final code = _codeCtrl.text.trim().toUpperCase();
+    var name = _nameCtrl.text.trim();
+
+    if (!OnlineSyncService.codePattern.hasMatch(code)) {
+      _toast('الرقم غير صحيح. الصيغة: حرفان ثم شرطة ثم 6 أرقام (مثال: AB-492011)');
+      return;
+    }
+    if (code == (_me?['unique_code'] ?? '').toString()) {
+      _toast('ده رقمك أنت 😄');
+      return;
+    }
+
+    if (OnlineSyncService.isConfigured) {
+      try {
+        final profile = await OnlineSyncService.lookupUserByCode(code);
+        if (profile == null) {
+          _toast('هذا الرقم غير مسجل. تأكد منه مع صديقك.');
+          return;
+        }
+        if (name.isEmpty) name = (profile['name'] ?? code).toString();
+      } catch (_) {
+        _toast('تعذر الاتصال بالإنترنت، حاول مرة أخرى.');
+        return;
+      }
+    } else if (name.isEmpty) {
+      _toast('اكتب اسم الصديق');
+      return;
+    }
+
+    await LocalDB.instance.addFriend(code, name);
     _codeCtrl.clear();
     _nameCtrl.clear();
     await _refresh();
@@ -58,26 +101,36 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
     final challengeCode = 'CH-${1000 + Random().nextInt(9000)}';
     final payload = jsonEncode(sampleQuiz);
 
-    await LocalDB.instance.saveChallenge(challengeCode, 'تحدي مراجعة سريع', payload, 0, friendCode);
+    const challengeTitle = 'تحدي مراجعة سريع';
+    final myCode = (_me?['unique_code'] ?? '').toString();
+    final body = '⚔️ أرسلت لك تحدياً في الاختبارات! كود التحدي: $challengeCode';
+
+    // نرسل أونلاين أولاً؛ لو فشل ما نحفظش حاجة محلياً
+    try {
+      await OnlineSyncService.pushMessage(
+        toCode: friendCode,
+        fromCode: myCode,
+        body: body,
+        type: 'challenge',
+        payload: payload,
+        challengeCode: challengeCode,
+        title: challengeTitle,
+      );
+    } catch (_) {
+      _toast('تعذر إرسال التحدي. تأكد من الإنترنت وحاول مرة أخرى.');
+      return;
+    }
+
+    await LocalDB.instance.saveChallenge(challengeCode, challengeTitle, payload, 0, friendCode);
     await LocalDB.instance.sendMessage(
       friendCode: friendCode,
-      senderCode: _me?['unique_code'] ?? '',
-      body: '⚔️ أرسلت لك تحدياً في الاختبارات! كود التحدي: $challengeCode',
+      senderCode: myCode,
+      body: body,
       msgType: 'challenge',
       challengePayload: payload,
     );
-    await OnlineSyncService.pushMessage(
-      toCode: friendCode,
-      fromCode: _me?['unique_code'] ?? '',
-      body: 'تحدي جديد ($challengeCode)',
-      type: 'challenge',
-      payload: payload,
-    );
     await _refresh();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تم إرسال التحدي ($challengeCode) إلى الصديق!')),
-    );
+    _toast('تم إرسال التحدي ($challengeCode) إلى الصديق!');
   }
 
   @override
@@ -90,6 +143,7 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (!OnlineSyncService.isConfigured) const _OfflineBanner(),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -144,7 +198,7 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
                       Expanded(
                         child: TextField(
                           controller: _nameCtrl,
-                          decoration: const InputDecoration(hintText: 'اسم الصديق'),
+                          decoration: const InputDecoration(hintText: 'الاسم (اختياري)'),
                         ),
                       ),
                       IconButton.filled(onPressed: _addFriend, icon: const Icon(Icons.person_add)),
@@ -221,6 +275,26 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
   }
 }
 
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.25),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Text(
+        '⚠️ الاتصال الأونلاين غير مفعّل في هذه النسخة، فالرسائل لن تصل للأصدقاء. '
+        'راجع ملف README_AR.md لإعداد السيرفر.',
+      ),
+    );
+  }
+}
+
 class FriendChatScreen extends StatefulWidget {
   final String friendCode;
   final String friendName;
@@ -238,34 +312,63 @@ class FriendChatScreen extends StatefulWidget {
 
 class _FriendChatScreenState extends State<FriendChatScreen> {
   final _msgCtrl = TextEditingController();
+  final _scroll = ScrollController();
   List<Map<String, dynamic>> _msgs = [];
+  bool _sending = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    OnlineSyncService.changes.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    OnlineSyncService.changes.removeListener(_load);
+    _msgCtrl.dispose();
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     final m = await LocalDB.instance.getMessages(widget.friendCode);
+    if (!mounted) return;
     setState(() => _msgs = m);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _send() async {
-    if (_msgCtrl.text.trim().isEmpty) return;
     final txt = _msgCtrl.text.trim();
-    _msgCtrl.clear();
-    await LocalDB.instance.sendMessage(
-      friendCode: widget.friendCode,
-      senderCode: widget.myCode,
-      body: txt,
-    );
-    await OnlineSyncService.pushMessage(
-      toCode: widget.friendCode,
-      fromCode: widget.myCode,
-      body: txt,
-    );
-    await _load();
+    if (txt.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      // نرسل أونلاين أولاً؛ لو فشل نترك النص في الخانة ليعيد المحاولة
+      await OnlineSyncService.pushMessage(
+        toCode: widget.friendCode,
+        fromCode: widget.myCode,
+        body: txt,
+      );
+      _msgCtrl.clear();
+      await LocalDB.instance.sendMessage(
+        friendCode: widget.friendCode,
+        senderCode: widget.myCode,
+        body: txt,
+      );
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إرسال الرسالة. تأكد من الإنترنت وحاول مرة أخرى.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -274,8 +377,11 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
       appBar: AppBar(title: Text('${widget.friendName} (${widget.friendCode})')),
       body: Column(
         children: [
+          if (!OnlineSyncService.isConfigured)
+            const Padding(padding: EdgeInsets.all(12), child: _OfflineBanner()),
           Expanded(
             child: ListView.builder(
+              controller: _scroll,
               padding: const EdgeInsets.all(12),
               itemCount: _msgs.length,
               itemBuilder: (_, i) {
@@ -290,7 +396,7 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
                       color: isMine ? Theme.of(context).colorScheme.primaryContainer : Colors.grey.shade200,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Text(m['body']),
+                    child: Text(m['body'].toString()),
                   ),
                 );
               },
@@ -310,7 +416,10 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filled(onPressed: _send, icon: const Icon(Icons.send)),
+                IconButton.filled(
+                  onPressed: _sending ? null : _send,
+                  icon: const Icon(Icons.send),
+                ),
               ],
             ),
           )

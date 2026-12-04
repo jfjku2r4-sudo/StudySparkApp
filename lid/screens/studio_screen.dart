@@ -162,9 +162,11 @@ class _StudioScreenState extends State<StudioScreen> {
         content: _extractedText,
         question: _chatCtrl.text.trim(),
       );
-      setState(() => _outputResult = '💬 الإجابة:
-
-$ans');
+      setState(() => _outputResult = '💬 الإجابة:\n\n$ans');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     } finally {
       setState(() => _busy = false);
     }

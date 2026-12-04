@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../main.dart';
 import '../services/local_db.dart';
+import '../services/sync_service.dart';
 import 'auth_screen.dart';
 
 class SettingsDeveloperScreen extends StatefulWidget {
@@ -216,6 +217,7 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () async {
+              OnlineSyncService.stop();
               await LocalDB.instance.logout();
               if (!mounted) return;
               Navigator.of(context).pushAndRemoveUntil(
