@@ -28,7 +28,7 @@ jobs:
       - name: Ensure Android project files exist
         run: |
           if [ ! -f "android/gradlew" ]; then
-            flutter create . --platforms=android
+            flutter create --project-name studyspark_app --platforms=android .
           fi
 
       - name: Install dependencies
