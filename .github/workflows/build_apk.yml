@@ -56,6 +56,21 @@ jobs:
           sed -i -E 's#gradle-[0-9.]+-(bin|all)\.zip#gradle-9.5.0-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties
           grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
 
+      # بعض الإضافات (مثل file_picker) مبنية على Android 34 بينما مكتبات تانية تطلب 36+
+      - name: Force compileSdk 36 for all modules
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/compile-sdk.gradle <<'EOF'
+          allprojects {
+              afterEvaluate { p ->
+                  def ext = p.extensions.findByName('android')
+                  if (ext != null) {
+                      ext.compileSdk = 36
+                  }
+              }
+          }
+          EOF
+
       - name: Get packages
         working-directory: ${{ env.APP_DIR }}
         run: flutter pub get
