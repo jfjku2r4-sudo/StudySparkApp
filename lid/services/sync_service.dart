@@ -18,7 +18,7 @@ import 'local_db.dart';
 class OnlineSyncService {
   static const String _rawUrl = String.fromEnvironment(
     'CLOUD_URL',
-    defaultValue: 'https://console.firebase.google.com/u/3/project/hamo-a8a89/database/hamo-a8a89-default-rtdb/data/~2F',
+    defaultValue: 'https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app',
   );
 
   static String get cloudBaseUrl => _rawUrl.trim().replaceAll(RegExp(r'/+$'), '');
